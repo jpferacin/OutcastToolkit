@@ -1,0 +1,36 @@
+<!doctype html><html lang="en"><head><meta name="MSRAI_Label_c3feb43e-95d4-42a1-ae97-85d136991a95_AI_Disclosure" content="Made with AI"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Outcast Flat Landscape Viewer</title><style>html,body{margin:0;height:100%;overflow:hidden;background:#111;color:#eee;font:14px Segoe UI,Arial}canvas{width:100%;height:100%;display:block}#ui{position:absolute;top:16px;left:16px;background:#141b25dd;border:1px solid #556070;padding:15px;border-radius:12px;max-width:350px;box-shadow:0 8px 25px #0008}h2{margin:0 0 10px;color:#e8c98c}label{display:block;margin:8px 0}input{max-width:100%}button{background:#33465a;color:white;border:1px solid #8093a8;border-radius:5px;padding:6px 10px;cursor:pointer}small{color:#bbc7d4}#status{margin-top:8px;color:#d4c8a4}</style></head><body><canvas id="view"></canvas><div id="ui"><h2>Outcast | Cylindrical Sky v4</h2><label>Sky panorama (tem_sky.png) <input id="sky" type="file" accept="image/*"></label><label>Ground texture (any converted tem_v*.png) <input id="ground" type="file" accept="image/*"></label><label>Texture region <select id="region"><option value="top">Top 128 rows</option><option value="bottom">Bottom 128 rows</option><option value="full">Full image (diagnostic)</option></select></label><label>Eye height <input id="eye" type="range" min="1" max="20" value="5" step="1"></label><button id="reset">Reset camera</button><p><small>Drag to look around (cylindrical sky). W/A/S/D to move. Arrow keys to turn/move. Shift to move faster. The ground is deliberately flat, not the original LND terrain.</small></p><div id="status">Load a sky PNG and a ground PNG to begin.</div></div><script>
+const canvas=document.querySelector('#view'),ctx=canvas.getContext('2d',{alpha:false});let sky=null,ground=null,yaw=0,pitch=0,x=0,z=0,eye=5,keys={},drag=false,lastX=0,lastY=0;const status=document.querySelector('#status');
+function load(id,cb){document.querySelector('#'+id).onchange=e=>{const f=e.target.files[0];if(!f)return;const u=URL.createObjectURL(f),im=new Image();im.onload=()=>{cb(im);status.textContent=id+' loaded: '+f.name+' ('+im.width+' x '+im.height+')';URL.revokeObjectURL(u)};im.onerror=()=>{status.textContent='Could not read '+f.name;URL.revokeObjectURL(u)};im.src=u}}
+load('sky',v=>sky=v);load('ground',v=>ground=v);document.querySelector('#eye').oninput=e=>eye=+e.target.value;document.querySelector('#reset').onclick=()=>{x=z=yaw=pitch=0};canvas.onpointerdown=e=>{drag=true;lastX=e.clientX;lastY=e.clientY;canvas.setPointerCapture(e.pointerId)};canvas.onpointerup=()=>drag=false;canvas.onpointermove=e=>{if(!drag)return;yaw+=(e.clientX-lastX)*.006;pitch=Math.max(-.9,Math.min(.9,pitch+(e.clientY-lastY)*.004));lastX=e.clientX;lastY=e.clientY};window.onkeydown=e=>{if(['INPUT'].includes(document.activeElement.tagName)&&e.key.length===1)return;keys[e.key.toLowerCase()]=true;if(e.key.startsWith('Arrow'))e.preventDefault()};window.onkeyup=e=>keys[e.key.toLowerCase()]=false;
+function frame(){const W=canvas.width=innerWidth,H=canvas.height=innerHeight, horizon=Math.round(H*(.50+pitch*.48)),step=Math.max(2,Math.round(W/700));ctx.fillStyle='#344957';ctx.fillRect(0,0,W,H);if(sky){
+// Cylindrical panorama: horizontal position is derived from viewing angle.
+// Draw one screen column at a time to wrap cleanly across the 360-degree seam.
+const sw=sky.width,sh=sky.height, hfov=Math.PI/2.3;
+const focal=W/(2*Math.tan(hfov/2));
+const skyHeight=sh*(W/(sw*.27));
+const top=horizon-skyHeight*.78;
+for(let px=0;px<W;px+=step){
+ const angle=yaw+Math.atan((px+step*.5-W*.5)/focal);
+ const u=((angle/(Math.PI*2))%1+1)%1;
+ const sx=Math.min(sw-1,Math.floor(u*sw));
+ ctx.drawImage(sky,sx,0,1,sh,px,top,step+1,skyHeight);
+}
+}
+ctx.fillStyle='#384238';ctx.fillRect(0,Math.max(0,horizon),W,H);
+if(ground){
+// Bilinear-filtered floor casting, rendered at adaptive resolution to avoid pixel stretching.
+const gw=ground.width,gh=ground.height,region=document.querySelector('#region').value, tileH=region==='full'?gh:Math.min(128,gh),yBase=region==='bottom'?gh-tileH:0;
+if(!ground._pixels){let c=document.createElement('canvas');c.width=gw;c.height=gh;let cc=c.getContext('2d',{willReadFrequently:true});cc.drawImage(ground,0,0);ground._pixels=cc.getImageData(0,0,gw,gh).data;}
+const source=ground._pixels,scale=Math.max(1,Math.ceil(W/800)),rw=Math.ceil(W/scale),rh=Math.ceil(Math.max(0,H-horizon)/scale);
+if(rh>0){let off=document.createElement('canvas');off.width=rw;off.height=rh;let oc=off.getContext('2d'),im=oc.createImageData(rw,rh),dst=im.data;
+const wrap=(v,n)=>((v%n)+n)%n;
+for(let iy=0;iy<rh;iy++){let py=horizon+(iy+.5)*scale,d=eye*H/(Math.max(1,py-horizon)*1.3),span=d*1.5;
+for(let ix=0;ix<rw;ix++){let side=((ix+.5)*scale/W-.5)*span,wx=x+Math.sin(yaw)*d+Math.cos(yaw)*side,wz=z+Math.cos(yaw)*d-Math.sin(yaw)*side;
+let u=wrap(wx*gw/12,gw),v=wrap(wz*tileH/12,tileH),a=Math.floor(u),b=Math.floor(v),fu=u-a,fv=v-b,an=(a+1)%gw,bn=(b+1)%tileH;
+let p00=((b+yBase)*gw+a)*4,p10=((b+yBase)*gw+an)*4,p01=((bn+yBase)*gw+a)*4,p11=((bn+yBase)*gw+an)*4,di=(iy*rw+ix)*4;
+for(let k=0;k<3;k++){let top=source[p00+k]*(1-fu)+source[p10+k]*fu,bot=source[p01+k]*(1-fu)+source[p11+k]*fu;dst[di+k]=top*(1-fv)+bot*fv;}dst[di+3]=255;
+}}
+oc.putImageData(im,0,0);ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';ctx.drawImage(off,0,0,rw,rh,0,horizon,W,H-horizon);
+}}
+ctx.fillStyle='#ffffff99';ctx.fillRect(W/2-6,H/2,12,1);ctx.fillRect(W/2,H/2-6,1,12);let speed=keys.shift?1.1:.35;if(keys.arrowleft)yaw-=.025;if(keys.arrowright)yaw+=.025;if(keys.w||keys.arrowup){x+=Math.sin(yaw)*speed;z+=Math.cos(yaw)*speed}if(keys.s||keys.arrowdown){x-=Math.sin(yaw)*speed;z-=Math.cos(yaw)*speed}if(keys.a){x-=Math.cos(yaw)*speed;z+=Math.sin(yaw)*speed}if(keys.d){x+=Math.cos(yaw)*speed;z-=Math.sin(yaw)*speed}requestAnimationFrame(frame)}requestAnimationFrame(frame);
+</script></body></html>
