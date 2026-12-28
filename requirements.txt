@@ -1,0 +1,7 @@
+# Python dependencies for the research scripts (not Blender's built-in bpy)
+numpy>=1.26
+scipy>=1.11
+Pillow>=10.0
+pwexplode==1.0b0
+# Some optional/experimental scripts may need additional packages.
+# Verify imports in the selected scripts before publishing a release.
